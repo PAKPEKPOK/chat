@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Story worlds</title>
+<style>
+:root{color-scheme:light dark;--bg:#eef0f7;--card:#fff;--ink:#1d2033;--me:#4d46c8}
+@media(prefers-color-scheme:dark){:root{--bg:#171a2b;--card:#252a42;--ink:#eceefa;--me:#6a62e6}}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{display:flex;flex-direction:column;height:100dvh;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+header,footer,.row{display:flex;flex-wrap:wrap;gap:6px}
+header{padding:calc(8px + env(safe-area-inset-top)) 10px 8px}
+footer{padding:8px 10px calc(8px + env(safe-area-inset-bottom))}
+main{flex:1;overflow-y:auto;padding:10px;display:flex;flex-direction:column;gap:8px}
+p{margin:0;padding:10px 14px;border-radius:16px;background:var(--card);max-width:88%;white-space:pre-wrap;overflow-wrap:anywhere}
+p.user{align-self:flex-end;background:var(--me);color:#fff}
+small{opacity:.7}
+select,textarea,input,button{font:inherit;border:0;border-radius:10px;padding:8px 10px;background:var(--card);color:var(--ink)}
+header select{flex:1;min-width:40%}
+button{background:var(--me);color:#fff}
+footer textarea{flex:1;resize:none}
+dialog{border:0;border-radius:16px;background:var(--bg);color:var(--ink);width:min(94vw,440px)}
+dialog input,dialog textarea{width:100%;margin:2px 0 10px}
+</style>
+</head>
+<body>
+<header>
+<select id="us" aria-label="World"></select><select id="cs" aria-label="Character"></select>
+<select id="ms" aria-label="Model"></select><button id="eb">Edit</button><button id="sb">Keys</button>
+</header>
+<main id="log"></main>
+<footer><textarea id="text" rows="2" placeholder="What do you do?"></textarea><button id="send">Send</button></footer>
+<dialog id="ed">
+<label>World name<input id="un"></label>
+<label>World lore<textarea id="ul" rows="4"></textarea></label>
+<label>Character name<input id="cn"></label>
+<label>Character description<textarea id="cd" rows="4"></textarea></label>
+<div class="row"><button id="ok">Save</button><button id="nc">New character</button><button id="nu">New world</button><button id="rc">Restart chat</button><button id="dc">Delete character</button></div>
+</dialog>
+<dialog id="st">
+<label>OpenRouter key<input id="openrouter" type="password"></label>
+<label>Google AI Studio key<input id="google" type="password"></label>
+<label>Groq key<input id="groq" type="password"></label>
+<label>Models, one per line as provider:model-id<textarea id="models" rows="4"></textarea></label>
+<button id="save">Save</button>
+</dialog>
+<script>
+const $=id=>document.getElementById(id);
+const URLS={openrouter:'https://openrouter.ai/api/v1/chat/completions',google:'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',groq:'https://api.groq.com/openai/v1/chat/completions'};
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
+const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{alert('Could not save. Storage may be full or blocked.')}};
+const person=(name,desc)=>({name,desc,chat:[]});
+const world=()=>({name:'Eldermere',lore:'A fantasy realm of floating isles, old magic and rival guilds. The moon cracked a century ago.',chars:[person('Narrator','You run an interactive fantasy novel. Describe scenes, voice side characters, never decide my actions. End each reply with 3 choices, each on its own line starting with "> ".'),person('Lyra','A sharp-tongued elven cartographer who owes a debt to the thieves’ guild.')]});
+const old=load('cfg',{});
+let db=load('db',{u:[world()],ui:0,ci:0});
+let cfg=load('cfg2',{keys:{openrouter:old.key||''},models:'openrouter:openrouter/free',pick:0}),busy=false;
+const W=()=>db.u[db.ui],C=()=>W().chars[db.ci];
+const list=()=>cfg.models.split('\n').map(s=>s.trim()).filter(Boolean);
+const save=()=>store('db',db);
+function fill(sel,names,i){sel.replaceChildren(...names.map((n,j)=>new Option(n,j)));sel.value=i}
+function bubble(role,text){const p=document.createElement('p');p.className=role;p.textContent=text;$('log').append(p);return p}
+function draw(){
+  fill($('us'),db.u.map(u=>u.name),db.ui);fill($('cs'),W().chars.map(c=>c.name),db.ci);
+  fill($('ms'),list().map(m=>m.slice(m.indexOf(':')+1)),cfg.pick);
+  $('log').textContent='';
+  if(!C().chat.length)bubble('assistant','Type "Begin" to start, after adding a key under Keys.');
+  C().chat.forEach((m,i)=>{
+    const p=bubble(m.role,m.content);
+    if(m.by){const s=document.createElement('small');s.textContent='\n'+m.by;p.append(s)}
+    if(i===C().chat.length-1&&m.role==='assistant')m.content.split('\n').filter(l=>l.startsWith('> ')).forEach(l=>{const b=document.createElement('button');b.textContent=l.slice(2);b.onclick=()=>send(b.textContent);$('log').append(b)});
+  });
+  $('log').scrollTop=$('log').scrollHeight;
+}
+async function ask(entry,messages){
+  const i=entry.indexOf(':'),p=entry.slice(0,i),model=entry.slice(i+1);
+  if(!URLS[p]||!cfg.keys[p])throw new Error('No key or unknown provider for '+entry);
+  const r=await fetch(URLS[p],{method:'POST',headers:{Authorization:'Bearer '+cfg.keys[p],'Content-Type':'application/json'},body:JSON.stringify({model,messages})});
+  const d=await r.json(),x=Array.isArray(d)?d[0]:d,out=x.choices?.[0]?.message?.content;
+  if(!out)throw new Error(x.error?.message||'Empty reply');
+  return out;
+}
+async function send(text){
+  if(!text||busy)return;
+  busy=true;
+  const w=W(),c=C();
+  c.chat.push({role:'user',content:text});draw();$('text').value='';
+  const wait=bubble('assistant','Writing…');
+  const messages=[{role:'system',content:'World: '+w.name+'\n'+w.lore+'\nYou are '+c.name+'. '+c.desc+'\nStay in character.'},...c.chat.slice(-30).map(({role,content})=>({role,content}))];
+  const all=list();let error='Add a model under Keys';
+  for(let n=0;n<all.length;n++){
+    const m=all[(cfg.pick+n)%all.length];
+    try{const out=await ask(m,messages);c.chat.push({role:'assistant',content:out,by:m});save();busy=false;return draw()}
+    catch(e){error=e.message}
+  }
+  c.chat.pop();$('text').value=text;wait.textContent='Not sent: '+error;busy=false;
+}
+$('send').onclick=()=>send($('text').value.trim());
+$('us').onchange=e=>{if(!busy){db.ui=+e.target.value;db.ci=0;save()}draw()};
+$('cs').onchange=e=>{if(!busy){db.ci=+e.target.value;save()}draw()};
+$('ms').onchange=e=>{cfg.pick=+e.target.value;store('cfg2',cfg)};
+function edit(){$('un').value=W().name;$('ul').value=W().lore;$('cn').value=C().name;$('cd').value=C().desc;if(!$('ed').open)$('ed').showModal()}
+function keep(){W().name=$('un').value;W().lore=$('ul').value;C().name=$('cn').value;C().desc=$('cd').value;save();draw()}
+$('eb').onclick=()=>{if(!busy)edit()};
+$('ok').onclick=()=>{keep();$('ed').close()};
+$('nc').onclick=()=>{keep();db.ci=W().chars.push(person('New character',''))-1;save();draw();edit()};
+$('nu').onclick=()=>{keep();db.ui=db.u.push({name:'New world',lore:'',chars:[person('Narrator',db.u[0].chars[0].desc)]})-1;db.ci=0;save();draw();edit()};
+$('rc').onclick=()=>{if(confirm('Erase this chat?')){C().chat=[];save();draw();$('ed').close()}};
+$('dc').onclick=()=>{if(W().chars.length>1&&confirm('Delete this character?')){W().chars.splice(db.ci,1);db.ci=0;save();draw();$('ed').close()}};
+$('sb').onclick=()=>{for(const p in URLS)$(p).value=cfg.keys[p]||'';$('models').value=cfg.models;$('st').showModal()};
+$('save').onclick=()=>{for(const p in URLS)cfg.keys[p]=$(p).value.trim();cfg.models=$('models').value;cfg.pick=0;store('cfg2',cfg);$('st').close();draw()};
+draw();
+</script>
+</body>
+</html>

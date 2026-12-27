@@ -1,14 +1,15 @@
-import * as db from './db.js?v=3';
-import {toBackup,fromBackup,download} from './backup.js?v=3';
-import {URLS,ask} from './providers.js?v=3';
-import {buildMessages,CONTROL} from './context.js?v=3';
-import {openMemory} from './memory.js?v=3';
+import * as db from './db.js?v=4';
+import {toBackup,fromBackup,download} from './backup.js?v=4';
+import {URLS,ask} from './providers.js?v=4';
+import {buildMessages,CONTROL} from './context.js?v=4';
+import {openMemory} from './memory.js?v=4';
 const $=id=>document.getElementById(id);
 const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
 const person=(name,desc)=>({name,desc,chat:[]});
 const world=()=>({name:'Eldermere',lore:'A fantasy realm of floating isles, old magic and rival guilds. The moon cracked a century ago.',chars:[person('Narrator','You run an interactive fantasy novel. Describe scenes, voice side characters, never decide my actions. End each reply with 3 choices, each on its own line starting with "> ".'),person('Lyra','A sharp-tongued elven cartographer who owes a debt to the thieves’ guild.')]});
 const old=load('cfg',{});
 let cfg=load('cfg2',{keys:{openrouter:old.key||''},models:'openrouter:openrouter/free',pick:0}),busy=false,data;
+import {openAssistant} from './assistant.js?v=4';
 const byOrder=(a,b)=>a.order-b.order;
 const here=()=>data.meta.find(m=>m.id==='current')||{};
 const worlds=()=>[...data.universes].sort(byOrder);
@@ -89,7 +90,7 @@ async function duplicate(u){
   const people=all_(u.id).map(c=>{const n=db.uid();map.set(c.id,n);return ['characters',{...c,id:n,universeId:id}]});
   const msgs=data.messages.filter(m=>m.universeId===u.id).map(m=>['messages',{...m,id:db.uid(),universeId:id,characterId:map.get(m.characterId)}]);
   const memories=(u.memories||[]).map(m=>({...m,id:db.uid(),characterId:map.get(m.characterId)||''}));
-  await commit([['universes',{...u,memories,summarised:{},id,name:u.name+' (copy)',order:Date.now()}],...people,...msgs]);show();
+  await commit([['universes',{...u,memories,summarised:{},assistant:undefined,id,name:u.name+' (copy)',order:Date.now()}],...people,...msgs]);show();
 }
 async function remove(u){
   if(data.universes.length<2)return alert('Keep at least one universe. Create another first.');
@@ -105,8 +106,8 @@ function show(){
     const card=el('article',''),row=el('div','');row.className='row';
     const player=all_(u.id).find(c=>c.isPlayer);
     const button=(label,run)=>{const b=el('button',label);b.onclick=run;row.append(b)};
-    button('Continue',async()=>{await go(u.id,u.id===here().universeId?here().characterId:undefined);$('lib').hidden=true;$('story').hidden=false;draw()});
-    button('Edit',()=>editWorld(u));button('Duplicate',()=>duplicate(u));
+    button('Continue',async()=>{await go(u.id,u.id===here().universeId?here().characterId:undefined);$('lib').hidden=true;$('story').hidden=false;history.pushState(1,'');draw()});
+    button('Assistant',()=>assist(u.id));button('Edit',()=>editWorld(u));button('Duplicate',()=>duplicate(u));
     button(u.archived?'Restore':'Archive',async()=>{await commit([['universes',{...u,archived:!u.archived}]]);show()});
     button('Delete',()=>remove(u));
     card.append(el('h3',u.name),el('small',[u.genre,player&&'Playing '+player.name,u.lastPlayed?'Last played '+new Date(u.lastPlayed).toLocaleDateString():'Not played yet'].filter(Boolean).join(', ')),el('p',u.description||u.lore||''),row);
@@ -121,8 +122,16 @@ async function askAny(messages){
   throw error;
 }
 $('mem').onclick=()=>{if(!busy)openMemory({universe:W,speaker:C(),people:all_(W().id),history:chat(),ask:askAny,save:u=>commit([['universes',u]])})};
+function assist(id){
+  const record=()=>id?data.universes.find(u=>u.id===id):data.meta.find(m=>m.id==='brainstorm')||{id:'brainstorm'};
+  openAssistant({world:!!id,record,ask:askAny,narrator:world().chars[0].desc,write:commit,closed:show,
+    people:()=>id?all_(id):[],
+    messages:()=>all_(id).flatMap(c=>data.messages.filter(m=>m.universeId===id&&m.characterId===c.id))});
+}
+$('brain').onclick=()=>assist();
+window.onpopstate=()=>{if(busy)history.pushState(1,'');else show()};
 $('arch').onclick=()=>{archived=!archived;show()};
-$('back').onclick=()=>show();
+$('back').onclick=()=>history.back();
 $('nu').onclick=async()=>{const u={id:db.uid(),name:'',order:Date.now()},v=await form('New universe',WORLD,{control:CONTROL,...u});if(v){await commit([['universes',v],['characters',fresh(v.id,'Narrator',world().chars[0].desc,0)]]);archived=false;show()}};
 $('eu').onclick=()=>{if(!busy)form('Universe',WORLD,{control:CONTROL,...W()}).then(async v=>{if(v){await commit([['universes',v]]);draw()}})};
 $('ec').onclick=()=>{if(!busy)editPerson(C(),'Character')};

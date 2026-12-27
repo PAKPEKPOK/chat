@@ -1,5 +1,5 @@
 // Author-side helper. It only proposes; nothing changes until one card is approved.
-import {profile} from './context.js?v=4';
+import {profile} from './context.js?v=5';
 const WORLD=['description','genre','lore','scene','quests','relationships','timeline','style','pacing','rules'];
 const PERSON=['desc','appearance','personality','background','goals','abilities','relationship','secrets'];
 const LAYERS=['canon','character','story','archive'];
@@ -54,8 +54,8 @@ export function openAssistant(api){
     const history=a.chat.filter(m=>a.secrets||!m.hidden).slice(-10).map(({role,content})=>({role,content}));
     try{
       const reply=await api.ask([{role:'system',content:rules+'\n\n'+context()},...history,{role:'user',content:text+(material?'\n\nRoleplay transcript:\n'+material:'')}]);
-      const [talk,json]=reply.split(/PROPOSALS:/);let added=[];status='';
-      if(json)try{added=read(JSON.parse(json.slice(json.indexOf('['),json.lastIndexOf(']')+1)),hidden)}catch{status='The proposals were unreadable, so nothing was changed.'}
+      const [talk,json]=reply.split(/PROPOSALS:/);let added=[];status=api.note();
+      if(json)try{added=read(JSON.parse(json.slice(json.indexOf('['),json.lastIndexOf(']')+1)),hidden)}catch{status='The proposals were unreadable, so nothing was changed. '+api.note()}
       busy=false;
       await keep({chat:[...box().chat,{role:'user',content:text,hidden},{role:'assistant',content:talk.trim()||'See the proposals.',hidden}],proposals:[...box().proposals,...added],done:transcript==='new'?[...a.done,...ids]:a.done});
       $('at').value='';
@@ -94,7 +94,7 @@ export function openAssistant(api){
     const a=box(),past=el('details');
     past.append(el('summary','Proposal history'),...a.proposals.filter(p=>p.status!=='pending').reverse().map(card));
     $('asl').replaceChildren(...a.chat.filter(m=>a.secrets||!m.hidden).map(m=>{const p=el('p',(m.hidden&&m.role==='assistant'?'🔒 Hidden secrets were available\n':'')+m.content);p.className=m.role;return p}),...a.proposals.filter(p=>p.status==='pending').map(card),past);
-    $('ast').textContent=status;$('sec').checked=a.secrets;
+    $('ast').textContent=status;$('amn').textContent='Model: '+api.label();$('sec').checked=a.secrets;
     for(const id of ['as','asum','acon','aidea','sec','ax'])$(id).disabled=busy;
     for(const id of ['asum','acon','sec'])$(id).closest('label,button').hidden=!api.world;
   }

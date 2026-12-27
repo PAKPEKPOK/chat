@@ -1,15 +1,15 @@
-import * as db from './db.js?v=4';
-import {toBackup,fromBackup,download} from './backup.js?v=4';
-import {URLS,ask} from './providers.js?v=4';
-import {buildMessages,CONTROL} from './context.js?v=4';
-import {openMemory} from './memory.js?v=4';
+import * as db from './db.js?v=5';
+import {toBackup,fromBackup,download} from './backup.js?v=5';
+import {URLS,ask} from './providers.js?v=5';
+import {buildMessages,CONTROL} from './context.js?v=5';
+import {openMemory} from './memory.js?v=5';
 const $=id=>document.getElementById(id);
 const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
 const person=(name,desc)=>({name,desc,chat:[]});
 const world=()=>({name:'Eldermere',lore:'A fantasy realm of floating isles, old magic and rival guilds. The moon cracked a century ago.',chars:[person('Narrator','You run an interactive fantasy novel. Describe scenes, voice side characters, never decide my actions. End each reply with 3 choices, each on its own line starting with "> ".'),person('Lyra','A sharp-tongued elven cartographer who owes a debt to the thieves’ guild.')]});
 const old=load('cfg',{});
 let cfg=load('cfg2',{keys:{openrouter:old.key||''},models:'openrouter:openrouter/free',pick:0}),busy=false,data;
-import {openAssistant} from './assistant.js?v=4';
+import {openAssistant} from './assistant.js?v=5';
 const byOrder=(a,b)=>a.order-b.order;
 const here=()=>data.meta.find(m=>m.id==='current')||{};
 const worlds=()=>[...data.universes].sort(byOrder);
@@ -18,7 +18,7 @@ const all_=id=>data.characters.filter(c=>c.universeId===id).sort(byOrder);
 const chars=()=>all_(W().id).filter(c=>!c.isPlayer);
 const C=()=>chars().find(c=>c.id===here().characterId)||chars()[0];
 const chat=()=>data.messages.filter(m=>m.characterId===C().id);
-const list=()=>cfg.models.split('\n').map(s=>s.trim()).filter(Boolean);
+const list=()=>cfg.models.split('\n').map(s=>s.trim()).filter(s=>s&&!/astra/i.test(s));
 async function commit(ops){
   try{await db.write(ops);data=await db.loadAll()}catch(e){alert('Could not save: '+e.message);throw e}
 }
@@ -122,9 +122,26 @@ async function askAny(messages){
   throw error;
 }
 $('mem').onclick=()=>{if(!busy)openMemory({universe:W,speaker:C(),people:all_(W().id),history:chat(),ask:askAny,save:u=>commit([['universes',u]])})};
+const ASTRA='openrouter:openai/gpt-6.3-astra';
+const helper=()=>({model:cfg.assistant??ASTRA,cap:+cfg.cap||8000});
+let note='';
+// One chosen model, one attempt: a paid request is never retried or swapped on its own.
+async function askAssistant(messages){
+  const {model,cap}=helper();note='';
+  if(!model)return askAny(messages);
+  if(!cfg.keys[model.split(':')[0]])throw new Error('Add the key for '+model+' under Keys');
+  if(!/(:free|\/free)$/.test(model)){
+    const tokens=Math.ceil(JSON.stringify(messages).length/4);
+    const cost=/gpt-6\.3-astra/.test(model)?'Estimated input $'+(tokens*8/1e6).toFixed(3)+', output up to $'+(cap*40/1e6).toFixed(2)+'.':'Check this model\'s price.';
+    if(!confirm('Paid request to '+model+'\nAbout '+tokens+' tokens in, at most '+cap+' out.\n'+cost))throw new Error('Cancelled');
+  }
+  try{
+    return await ask(model,messages,cfg.keys,{max_tokens:cap},(u,why)=>{note='Used '+u.prompt_tokens+' tokens in, '+u.completion_tokens+' out'+(u.cost!=null?', cost $'+Number(u.cost).toFixed(3):'')+(why==='length'?'. The reply hit the output limit':'')+'.'});
+  }catch(e){throw new Error(e.message+(note?' ('+note+')':''))}
+}
 function assist(id){
   const record=()=>id?data.universes.find(u=>u.id===id):data.meta.find(m=>m.id==='brainstorm')||{id:'brainstorm'};
-  openAssistant({world:!!id,record,ask:askAny,narrator:world().chars[0].desc,write:commit,closed:show,
+  openAssistant({world:!!id,record,ask:askAssistant,note:()=>note,label:()=>helper().model||'Roleplay models',narrator:world().chars[0].desc,write:commit,closed:show,
     people:()=>id?all_(id):[],
     messages:()=>all_(id).flatMap(c=>data.messages.filter(m=>m.universeId===id&&m.characterId===c.id))});
 }
@@ -137,8 +154,8 @@ $('eu').onclick=()=>{if(!busy)form('Universe',WORLD,{control:CONTROL,...W()}).th
 $('ec').onclick=()=>{if(!busy)editPerson(C(),'Character')};
 $('nc').onclick=()=>{if(!busy)editPerson(fresh(W().id,'',''),'New character')};
 $('pc').onclick=()=>{if(!busy)editPerson(all_(W().id).find(c=>c.isPlayer)||{...fresh(W().id,'',''),isPlayer:true},'My character')};
-$('sb').onclick=()=>{for(const p in URLS)$(p).value=cfg.keys[p]||'';$('models').value=cfg.models;$('st').showModal()};
-$('save').onclick=()=>{for(const p in URLS)cfg.keys[p]=$(p).value.trim();cfg.models=$('models').value;cfg.pick=0;localStorage.setItem('cfg2',JSON.stringify(cfg));$('st').close();draw()};
+$('sb').onclick=()=>{for(const p in URLS)$(p).value=cfg.keys[p]||'';$('models').value=cfg.models;$('amodel').value=helper().model;$('cap').value=helper().cap;$('st').showModal()};
+$('save').onclick=()=>{for(const p in URLS)cfg.keys[p]=$(p).value.trim();cfg.models=$('models').value;cfg.assistant=$('amodel').value.trim();cfg.cap=Math.min(32000,Math.max(500,+$('cap').value||8000));cfg.pick=0;localStorage.setItem('cfg2',JSON.stringify(cfg));$('st').close();draw()};
 const saveBackup=()=>download('myworlds-'+Date.now()+'.json',toBackup(data));
 $('bk').onclick=()=>{if(!busy)$('bd').showModal()};
 $('bx').onclick=()=>$('bd').close();

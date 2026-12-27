@@ -1,6 +1,7 @@
 import * as db from './db.js';
 import {toBackup,fromBackup,download} from './backup.js';
 import {URLS,ask} from './providers.js';
+import {buildMessages,CONTROL} from './context.js';
 const $=id=>document.getElementById(id);
 const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
 const person=(name,desc)=>({name,desc,chat:[]});
@@ -11,7 +12,8 @@ const byOrder=(a,b)=>a.order-b.order;
 const here=()=>data.meta.find(m=>m.id==='current')||{};
 const worlds=()=>[...data.universes].sort(byOrder);
 const W=()=>data.universes.find(u=>u.id===here().universeId)||worlds()[0];
-const chars=()=>data.characters.filter(c=>c.universeId===W().id).sort(byOrder);
+const all_=id=>data.characters.filter(c=>c.universeId===id).sort(byOrder);
+const chars=()=>all_(W().id).filter(c=>!c.isPlayer);
 const C=()=>chars().find(c=>c.id===here().characterId)||chars()[0];
 const chat=()=>data.messages.filter(m=>m.characterId===C().id);
 const list=()=>cfg.models.split('\n').map(s=>s.trim()).filter(Boolean);
@@ -22,7 +24,7 @@ const go=(universeId,characterId)=>commit([['meta',{id:'current',universeId,char
 function fill(sel,names,i){sel.replaceChildren(...names.map((n,j)=>new Option(n,j)));sel.value=i}
 function bubble(role,text){const p=document.createElement('p');p.className=role;p.textContent=text;$('log').append(p);return p}
 function draw(){
-  fill($('us'),worlds().map(u=>u.name),worlds().indexOf(W()));fill($('cs'),chars().map(c=>c.name),chars().indexOf(C()));
+  fill($('cs'),chars().map(c=>c.name),chars().indexOf(C()));
   fill($('ms'),list().map(m=>m.slice(m.indexOf(':')+1)),cfg.pick);
   $('log').textContent='';
   if(!chat().length)bubble('assistant','Type "Begin" to start, after adding a key under Keys.');
@@ -35,37 +37,88 @@ function draw(){
 }
 async function send(text){
   if(!text||busy)return;
-  busy=true;
+  busy=true;$('back').disabled=true;
   const w=W(),c=C(),history=chat(),seq=(history.at(-1)?.seq??-1)+1;
   bubble('user',text);$('text').value='';
   const wait=bubble('assistant','Writing…');
-  const messages=[{role:'system',content:'World: '+w.name+'\n'+w.lore+'\nYou are '+c.name+'. '+c.desc+'\nStay in character.'},...history.slice(-30).map(({role,content})=>({role,content})),{role:'user',content:text}];
+  const messages=buildMessages(w,data.characters,c,history,text);
   const all=list();let error='Add a model under Keys';
   for(let n=0;n<all.length;n++){
     const m=all[(cfg.pick+n)%all.length];
     try{
       const out=await ask(m,messages,cfg.keys);
       const row=(role,content,i,by='')=>['messages',{id:db.uid(),universeId:w.id,characterId:c.id,seq:seq+i,role,content,by}];
-      await commit([row('user',text,0),row('assistant',out,1,m)]);
-      busy=false;return draw();
+      await commit([row('user',text,0),row('assistant',out,1,m),['universes',{...w,lastPlayed:Date.now()}]]);
+      busy=false;$('back').disabled=false;return draw();
     }catch(e){error=e.message}
   }
-  $('text').value=text;wait.textContent='Not sent: '+error;busy=false;
+  $('text').value=text;wait.textContent='Not sent: '+error;busy=false;$('back').disabled=false;
 }
 $('send').onclick=()=>send($('text').value.trim());
-$('us').onchange=async e=>{if(!busy)await go(worlds()[e.target.value].id);draw()};
 $('cs').onchange=async e=>{if(!busy)await go(W().id,chars()[e.target.value].id);draw()};
 $('ms').onchange=e=>{cfg.pick=+e.target.value;localStorage.setItem('cfg2',JSON.stringify(cfg))};
-function edit(){$('un').value=W().name;$('ul').value=W().lore;$('cn').value=C().name;$('cd').value=C().desc;if(!$('ed').open)$('ed').showModal()}
-async function keep(){await commit([['universes',{...W(),name:$('un').value,lore:$('ul').value}],['characters',{...C(),name:$('cn').value,desc:$('cd').value}]]);draw()}
-const fresh=(universeId,name,desc,order)=>({id:db.uid(),universeId,name,desc,order});
-$('eb').onclick=()=>{if(!busy)edit()};
-$('ok').onclick=async()=>{await keep();$('ed').close()};
-$('nc').onclick=async()=>{await keep();const c=fresh(W().id,'New character','',Date.now());await commit([['characters',c]]);await go(c.universeId,c.id);draw();edit()};
-$('nu').onclick=async()=>{await keep();const u={id:db.uid(),name:'New world',lore:'',order:Date.now()},c=fresh(u.id,'Narrator',world().chars[0].desc,0);await commit([['universes',u],['characters',c]]);await go(u.id,c.id);draw();edit()};
-const wipe=()=>chat().map(m=>['messages',m.id,true]);
-$('rc').onclick=async()=>{if(confirm('Erase this chat?')){await commit(wipe());draw();$('ed').close()}};
-$('dc').onclick=async()=>{if(chars().length>1&&confirm('Delete this character?')){await commit([...wipe(),['characters',C().id,true]]);draw();$('ed').close()}};
+// One form for universes and characters. Every field except the name is optional.
+function form(title,fields,value,extra=[]){
+  $('ft').textContent=title;
+  const inputs=fields.map(([key,label,type])=>{
+    const l=document.createElement('label'),i=document.createElement(type==='area'?'textarea':'input');
+    if(type==='check'){i.type='checkbox';i.checked=!!value[key];l.append(i,' '+label)}else{i.value=value[key]||'';if(key==='name')i.required=true;l.append(label,i)}
+    return [key,i,l];
+  });
+  $('ff').replaceChildren(...inputs.map(x=>x[2]));
+  $('fx').replaceChildren(...extra.map(([label,run])=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=()=>{$('fd').close();run()};return b}));
+  $('fd').returnValue='';$('fd').showModal();
+  return new Promise(ok=>$('fd').onclose=()=>ok($('fd').returnValue==='ok'?{...value,...Object.fromEntries(inputs.map(([k,i])=>[k,i.type==='checkbox'?i.checked:i.value]))}:null));
+}
+const WORLD=[['name','Name'],['genre','Genre'],['description','Short description','area'],['lore','Lore','area'],['scene','Current scene','area'],['quests','Quests','area'],['relationships','Relationships','area'],['timeline','Timeline','area'],['style','Narration style'],['pacing','Pacing'],['rules','Rules','area'],['control','Player-character control','area']];
+const PERSON=[['name','Name'],['desc','Summary or instructions','area'],['appearance','Appearance','area'],['personality','Personality','area'],['background','Background','area'],['goals','Goals','area'],['abilities','Abilities','area'],['relationship','Relationship state','area'],['secrets','Secrets (hidden from the AI)','area'],['revealed','Secrets have been revealed','check']];
+const fresh=(universeId,name,desc,order=Date.now())=>({id:db.uid(),universeId,name,desc,order});
+async function editWorld(u){
+  const v=await form('Universe',WORLD,{control:CONTROL,...u});
+  if(v){await commit([['universes',v]]);show()}
+}
+async function editPerson(c,title){
+  const canDelete=data.characters.some(x=>x.id===c.id)&&(c.isPlayer||chars().length>1);
+  const msgs=()=>data.messages.filter(m=>m.characterId===c.id).map(m=>['messages',m.id,true]);
+  const v=await form(title,PERSON,c,canDelete?[['Restart chat',async()=>{if(confirm('Erase this chat?')){await commit(msgs());draw()}}],['Delete',async()=>{if(confirm('Delete '+c.name+' and their chat?')){await commit([...msgs(),['characters',c.id,true]]);draw()}}]]:[['Restart chat',async()=>{if(confirm('Erase this chat?')){await commit(msgs());draw()}}]]);
+  if(v){await commit([['characters',v]]);if(!v.isPlayer)await go(v.universeId,v.id);draw()}
+}
+async function duplicate(u){
+  const id=db.uid(),map=new Map();
+  const people=all_(u.id).map(c=>{const n=db.uid();map.set(c.id,n);return ['characters',{...c,id:n,universeId:id}]});
+  const msgs=data.messages.filter(m=>m.universeId===u.id).map(m=>['messages',{...m,id:db.uid(),universeId:id,characterId:map.get(m.characterId)}]);
+  await commit([['universes',{...u,id,name:u.name+' (copy)',order:Date.now()}],...people,...msgs]);show();
+}
+async function remove(u){
+  if(data.universes.length<2)return alert('Keep at least one universe. Create another first.');
+  if(!confirm('Permanently delete '+u.name+', its characters and chats? Archive is the safer choice.'))return;
+  await commit([['universes',u.id,true],...all_(u.id).map(c=>['characters',c.id,true]),...data.messages.filter(m=>m.universeId===u.id).map(m=>['messages',m.id,true])]);show();
+}
+let archived=false;
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e};
+function show(){
+  $('story').hidden=true;$('lib').hidden=false;
+  $('arch').textContent=archived?'Show active':'Show archived';
+  const cards=worlds().filter(u=>!!u.archived===archived).sort((a,b)=>(b.lastPlayed||0)-(a.lastPlayed||0)).map(u=>{
+    const card=el('article',''),row=el('div','');row.className='row';
+    const player=all_(u.id).find(c=>c.isPlayer);
+    const button=(label,run)=>{const b=el('button',label);b.onclick=run;row.append(b)};
+    button('Continue',async()=>{await go(u.id,u.id===here().universeId?here().characterId:undefined);$('lib').hidden=true;$('story').hidden=false;draw()});
+    button('Edit',()=>editWorld(u));button('Duplicate',()=>duplicate(u));
+    button(u.archived?'Restore':'Archive',async()=>{await commit([['universes',{...u,archived:!u.archived}]]);show()});
+    button('Delete',()=>remove(u));
+    card.append(el('h3',u.name),el('small',[u.genre,player&&'Playing '+player.name,u.lastPlayed?'Last played '+new Date(u.lastPlayed).toLocaleDateString():'Not played yet'].filter(Boolean).join(', ')),el('p',u.description||u.lore||''),row);
+    return card;
+  });
+  $('cards').replaceChildren(...(cards.length?cards:[el('p',archived?'Nothing archived.':'No universes yet. Tap New universe.')]));
+}
+$('arch').onclick=()=>{archived=!archived;show()};
+$('back').onclick=()=>show();
+$('nu').onclick=async()=>{const u={id:db.uid(),name:'',order:Date.now()},v=await form('New universe',WORLD,{control:CONTROL,...u});if(v){await commit([['universes',v],['characters',fresh(v.id,'Narrator',world().chars[0].desc,0)]]);archived=false;show()}};
+$('eu').onclick=()=>{if(!busy)form('Universe',WORLD,{control:CONTROL,...W()}).then(async v=>{if(v){await commit([['universes',v]]);draw()}})};
+$('ec').onclick=()=>{if(!busy)editPerson(C(),'Character')};
+$('nc').onclick=()=>{if(!busy)editPerson(fresh(W().id,'',''),'New character')};
+$('pc').onclick=()=>{if(!busy)editPerson(all_(W().id).find(c=>c.isPlayer)||{...fresh(W().id,'',''),isPlayer:true},'My character')};
 $('sb').onclick=()=>{for(const p in URLS)$(p).value=cfg.keys[p]||'';$('models').value=cfg.models;$('st').showModal()};
 $('save').onclick=()=>{for(const p in URLS)cfg.keys[p]=$(p).value.trim();cfg.models=$('models').value;cfg.pick=0;localStorage.setItem('cfg2',JSON.stringify(cfg));$('st').close();draw()};
 const saveBackup=()=>download('myworlds-'+Date.now()+'.json',toBackup(data));
@@ -76,12 +129,12 @@ $('old').onclick=()=>{const raw=localStorage.getItem('db');raw?download('myworld
 $('im').onchange=async e=>{
   try{
     const next=fromBackup(await e.target.files[0].text());
-    if(confirm('Replace all current worlds? A backup of them downloads first.')){saveBackup();await db.replaceAll(next);data=await db.loadAll();draw();$('bd').close()}
+    if(confirm('Replace all current worlds? A backup of them downloads first.')){saveBackup();await db.replaceAll(next);data=await db.loadAll();show();$('bd').close()}
   }catch(x){alert('Import failed: '+x.message)}
   e.target.value='';
 };
 try{
   data=await db.migrate(localStorage.getItem('db'),{u:[world()],ui:0,ci:0});
   navigator.storage?.persist?.();
-  draw();
-}catch(e){$('log').textContent='Could not open your data: '+e.message+'. Your old data was not changed.';$('send').disabled=true}
+  show();
+}catch(e){$('cards').textContent='Could not open your data: '+e.message+'. Your old data was not changed.';$('nu').disabled=true}

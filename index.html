@@ -8,19 +8,17 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header>
-<select id="us" aria-label="World"></select><select id="cs" aria-label="Character"></select>
-<select id="ms" aria-label="Model"></select><button id="eb">Edit</button><button id="sb">Keys</button><button id="bk">Backup</button>
-</header>
+<section id="lib">
+<header><h1>My Worlds</h1><button id="sb">Keys</button><button id="bk">Backup</button></header>
+<header><button id="nu">New universe</button><button id="arch">Show archived</button></header>
+<div id="cards"></div>
+</section>
+<section id="story" hidden>
+<header><button id="back">Library</button><select id="cs" aria-label="Character"></select><select id="ms" aria-label="Model"></select><button id="eu">Universe</button><button id="ec">Character</button><button id="nc">+ Character</button><button id="pc">My character</button></header>
 <main id="log"></main>
 <footer><textarea id="text" rows="2" placeholder="What do you do?"></textarea><button id="send">Send</button></footer>
-<dialog id="ed">
-<label>World name<input id="un"></label>
-<label>World lore<textarea id="ul" rows="4"></textarea></label>
-<label>Character name<input id="cn"></label>
-<label>Character description<textarea id="cd" rows="4"></textarea></label>
-<div class="row"><button id="ok">Save</button><button id="nc">New character</button><button id="nu">New world</button><button id="rc">Restart chat</button><button id="dc">Delete character</button></div>
-</dialog>
+</section>
+<dialog id="fd"><form method="dialog"><h2 id="ft"></h2><div id="ff"></div><div class="row"><button value="ok">Save</button><button value="" formnovalidate>Cancel</button><span id="fx" class="row"></span></div></form></dialog>
 <dialog id="st">
 <label>OpenRouter key<input id="openrouter" type="password"></label>
 <label>Google AI Studio key<input id="google" type="password"></label>

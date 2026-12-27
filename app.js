@@ -1,7 +1,8 @@
-import * as db from './db.js';
-import {toBackup,fromBackup,download} from './backup.js';
-import {URLS,ask} from './providers.js';
-import {buildMessages,CONTROL} from './context.js';
+import * as db from './db.js?v=3';
+import {toBackup,fromBackup,download} from './backup.js?v=3';
+import {URLS,ask} from './providers.js?v=3';
+import {buildMessages,CONTROL} from './context.js?v=3';
+import {openMemory} from './memory.js?v=3';
 const $=id=>document.getElementById(id);
 const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
 const person=(name,desc)=>({name,desc,chat:[]});
@@ -87,7 +88,8 @@ async function duplicate(u){
   const id=db.uid(),map=new Map();
   const people=all_(u.id).map(c=>{const n=db.uid();map.set(c.id,n);return ['characters',{...c,id:n,universeId:id}]});
   const msgs=data.messages.filter(m=>m.universeId===u.id).map(m=>['messages',{...m,id:db.uid(),universeId:id,characterId:map.get(m.characterId)}]);
-  await commit([['universes',{...u,id,name:u.name+' (copy)',order:Date.now()}],...people,...msgs]);show();
+  const memories=(u.memories||[]).map(m=>({...m,id:db.uid(),characterId:map.get(m.characterId)||''}));
+  await commit([['universes',{...u,memories,summarised:{},id,name:u.name+' (copy)',order:Date.now()}],...people,...msgs]);show();
 }
 async function remove(u){
   if(data.universes.length<2)return alert('Keep at least one universe. Create another first.');
@@ -112,6 +114,13 @@ function show(){
   });
   $('cards').replaceChildren(...(cards.length?cards:[el('p',archived?'Nothing archived.':'No universes yet. Tap New universe.')]));
 }
+async function askAny(messages){
+  let error=new Error('Add a model under Keys');
+  const all=list();
+  for(let n=0;n<all.length;n++){try{return await ask(all[(cfg.pick+n)%all.length],messages,cfg.keys)}catch(e){error=e}}
+  throw error;
+}
+$('mem').onclick=()=>{if(!busy)openMemory({universe:W,speaker:C(),people:all_(W().id),history:chat(),ask:askAny,save:u=>commit([['universes',u]])})};
 $('arch').onclick=()=>{archived=!archived;show()};
 $('back').onclick=()=>show();
 $('nu').onclick=async()=>{const u={id:db.uid(),name:'',order:Date.now()},v=await form('New universe',WORLD,{control:CONTROL,...u});if(v){await commit([['universes',v],['characters',fresh(v.id,'Narrator',world().chars[0].desc,0)]]);archived=false;show()}};

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Story worlds</title>
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https://openrouter.ai https://generativelanguage.googleapis.com https://api.groq.com">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
 <section id="lib">
@@ -14,11 +14,13 @@
 <div id="cards"></div>
 </section>
 <section id="story" hidden>
-<header><button id="back">Library</button><select id="cs" aria-label="Character"></select><select id="ms" aria-label="Model"></select><button id="eu">Universe</button><button id="ec">Character</button><button id="nc">+ Character</button><button id="pc">My character</button></header>
+<header><button id="back">Library</button><select id="cs" aria-label="Character"></select><select id="ms" aria-label="Model"></select><button id="mem">Memory</button><button id="eu">Universe</button><button id="ec">Character</button><button id="nc">+ Character</button><button id="pc">My character</button></header>
 <main id="log"></main>
 <footer><textarea id="text" rows="2" placeholder="What do you do?"></textarea><button id="send">Send</button></footer>
 </section>
 <dialog id="fd"><form method="dialog"><h2 id="ft"></h2><div id="ff"></div><div class="row"><button value="ok">Save</button><button value="" formnovalidate>Cancel</button><span id="fx" class="row"></span></div></form></dialog>
+<dialog id="md"><h2>Memory</h2><div class="row"><button id="sug">Suggest from this chat</button><button id="mx">Close</button></div><small id="ms1"></small>
+<label>Add your own<textarea id="nt" rows="2"></textarea></label><div class="row"><select id="nl" aria-label="Layer"><option value="canon">Permanent universe</option><option value="character">This character</option><option value="story">Current story</option><option value="archive">Story archive</option></select><button id="add">Add</button></div><div id="ml"></div></dialog>
 <dialog id="st">
 <label>OpenRouter key<input id="openrouter" type="password"></label>
 <label>Google AI Studio key<input id="google" type="password"></label>
@@ -27,6 +29,6 @@
 <button id="save">Save</button>
 </dialog>
 <dialog id="bd"><div class="row"><button id="ex">Export backup</button><button id="old">Download old data</button></div><label>Import backup (replaces everything)<input id="im" type="file" accept=".json,application/json"></label><button id="bx">Close</button></dialog>
-<script type="module" src="app.js"></script>
+<script type="module" src="app.js?v=3"></script>
 </body>
 </html>

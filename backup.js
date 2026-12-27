@@ -1,5 +1,5 @@
 // Only these fields are ever exported or imported, so API keys cannot slip in.
-const FIELDS={universes:['id','name','lore','order','genre','description','archived','lastPlayed','style','pacing','rules','control','scene','quests','relationships','timeline'],characters:['id','universeId','name','desc','order','isPlayer','appearance','personality','background','goals','secrets','revealed','abilities','relationship'],messages:['id','universeId','characterId','seq','role','content','by'],meta:['id','universeId','characterId']};
+const FIELDS={universes:['id','name','lore','order','genre','description','archived','lastPlayed','style','pacing','rules','control','scene','quests','relationships','timeline','memories','summarised'],characters:['id','universeId','name','desc','order','isPlayer','appearance','personality','background','goals','secrets','revealed','abilities','relationship'],messages:['id','universeId','characterId','seq','role','content','by'],meta:['id','universeId','characterId']};
 const pick=data=>Object.fromEntries(Object.entries(FIELDS).map(([s,f])=>[s,data[s].map(v=>Object.fromEntries(f.filter(k=>v[k]!==undefined).map(k=>[k,v[k]])))]));
 export const toBackup=data=>JSON.stringify({app:'myworlds',version:1,exportedAt:new Date().toISOString(),data:pick(data)},null,1);
 export function fromBackup(text){
